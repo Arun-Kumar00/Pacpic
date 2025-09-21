@@ -61,11 +61,13 @@
 //     );
 //   }
 // }
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart'; // Add this import
 import 'package:pacpic/views/nearby_riders_screen.dart';
 
 import 'package:pacpic/views/restaurant_history_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 
 import 'BookRIde.dart';
@@ -113,6 +115,72 @@ class _MainScreenState extends State<MainScreen> {
       });
     }
   }
+  void _showHelplineDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.support_agent),
+            SizedBox(width: 8),
+            Text('Rest Helpline'),
+          ],
+        ),
+        content: FutureBuilder<DataSnapshot>(
+          future: FirebaseDatabase.instance.ref('helpline/phone').get(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 50,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return const Text('Could not load helpline number.');
+            }
+            if (snapshot.hasData && snapshot.data!.exists) {
+              final phoneNumber = snapshot.data!.value.toString();
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('For any issues, please contact:'),
+                  const SizedBox(height: 8),
+                  Text(phoneNumber,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16)),
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    icon: const Icon(Icons.call),
+                    label: const Text('Call Now'),
+                    onPressed: () async {
+                      final Uri callUri = Uri(scheme: 'tel', path: phoneNumber);
+                      if (await canLaunchUrl(callUri)) {
+                        await launchUrl(callUri);
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Could not open dialer.')),
+                        );
+                      }
+                    },
+                  )
+                ],
+              );
+            }
+            return const Text('Helpline number not available.');
+          },
+        ),
+        actions: <Widget>[
+          TextButton(
+            child: const Text('Close'),
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
 
   static const List<String> _titles = <String>[
     'Nearby Riders',
@@ -136,6 +204,14 @@ class _MainScreenState extends State<MainScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_selectedIndex]),
+
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.support_agent),
+              tooltip: 'Helpline',
+              onPressed: _showHelplineDialog,
+            ),
+          ],
       ),
       body: _screens[_selectedIndex],
       floatingActionButton: _selectedIndex == 0

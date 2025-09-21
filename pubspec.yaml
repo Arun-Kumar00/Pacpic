@@ -52,6 +52,7 @@ dependencies:
   flutter_polyline_points: ^1.0.0 # To decode the route line
   uuid: ^4.4.0
   permission_handler: ^11.3.1
+  url_launcher: ^6.3.0
 
 dev_dependencies:
 

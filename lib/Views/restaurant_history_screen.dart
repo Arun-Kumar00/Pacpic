@@ -142,10 +142,10 @@ class RestaurantHistoryScreen extends StatefulWidget {
 }
 
 class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
-  // --- NEW STATE: A separate list for active orders ---
+  // NEW STATE: Separate lists and totals for billing
   List<DataSnapshot> _activeOrders = [];
   List<DataSnapshot> _pastOrders = [];
-  double _totalRevenue = 0.0;
+  double _unsettledCommission = 0.0;
   bool _isLoading = true;
 
   @override
@@ -154,9 +154,16 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
     _fetchOrders();
   }
 
-  // --- UPDATED: This function now fetches and separates all orders ---
+  // UPDATED: This function now calculates unsettled commission
   Future<void> _fetchOrders() async {
-    if (mounted) setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _activeOrders = [];
+        _pastOrders = [];
+        _unsettledCommission = 0.0;
+      });
+    }
 
     try {
       final snapshot = await FirebaseDatabase.instance
@@ -166,7 +173,7 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
           .get();
 
       if (mounted && snapshot.exists) {
-        double revenue = 0.0;
+        double commissionDue = 0.0;
         final active = <DataSnapshot>[];
         final past = <DataSnapshot>[];
 
@@ -175,24 +182,25 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
           final status = data['status'];
 
           if (status == 'pending' || status == 'accepted') {
-            active.add(orderSnapshot); // Add to the active list
+            active.add(orderSnapshot);
           } else {
-            past.add(orderSnapshot); // Add to the past orders list
+            past.add(orderSnapshot);
           }
 
-          if (status == 'completed') {
-            revenue += (data['price'] ?? 0.0);
+          // Calculate commission for completed and unsettled rides
+          if (status == 'completed' && data['isSettledByRestaurant'] != true) {
+            final commission = (data['price'] ?? 0.0);
+            commissionDue += commission;
           }
         }
 
-        // Sort both lists by date
         active.sort((a, b) => (b.value as Map)['createdAt'].compareTo((a.value as Map)['createdAt']));
         past.sort((a, b) => (b.value as Map)['createdAt'].compareTo((a.value as Map)['createdAt']));
 
         setState(() {
           _activeOrders = active;
           _pastOrders = past;
-          _totalRevenue = revenue;
+          _unsettledCommission = commissionDue;
         });
       }
     } catch (e) {
@@ -215,9 +223,9 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
 
     return RefreshIndicator(
       onRefresh: _fetchOrders,
-      child: ListView( // Use ListView to combine multiple sections
+      child: ListView(
         children: [
-          // --- NEW: Section for active orders ---
+          // Section for active orders
           if (_activeOrders.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -238,7 +246,7 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
             );
           }).toList(),
 
-          // Existing Total Revenue Card
+          // UPDATED: Outstanding Commission Card
           Card(
             margin: const EdgeInsets.all(12),
             child: Padding(
@@ -247,16 +255,18 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Total Revenue from Completed Rides',
+                    'Outstanding Bills (Unsettled)',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Colors.red.shade800,
+                    ),
                   ),
                   Text(
-                    '₹${_totalRevenue.toStringAsFixed(2)}',
+                    '₹${_unsettledCommission.toStringAsFixed(2)}',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue.shade700,
+                      color: Colors.red.shade800,
                     ),
                   ),
                 ],
@@ -283,6 +293,8 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
               final status = orderData['status'] ?? 'Unknown';
               final createdAt = DateTime.fromMillisecondsSinceEpoch(orderData['createdAt']);
               final formattedDate = DateFormat('dd MMM yyyy, hh:mm a').format(createdAt);
+              // NEW: Check settlement status
+              final bool isSettled = orderData['isSettledByRestaurant'] == true;
 
               return ListTile(
                 leading: Icon(
@@ -291,7 +303,15 @@ class _RestaurantHistoryScreenState extends State<RestaurantHistoryScreen> {
                 ),
                 title: const Text('Order to Customer'),
                 subtitle: Text('Status: $status • $formattedDate'),
-                trailing: Text('₹${orderData['price']?.toStringAsFixed(2) ?? '0.00'}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('₹${(orderData['price'] as num?)?.toStringAsFixed(2) ?? '0.00'}'),
+                    const SizedBox(width: 8),
+                    if (status == 'completed' && isSettled)
+                      const Chip(label: Text('Settled'), backgroundColor: Colors.greenAccent, padding: EdgeInsets.all(2)),
+                  ],
+                ),
               );
             }).toList(),
         ],
